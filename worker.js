@@ -2,6 +2,7 @@
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (url.pathname === "/ice") return iceServers(env);
     const m = url.pathname.match(/^\/ws\/([A-Za-z0-9]{3,12})$/);
     if (!m) return new Response("Rockmint server OK", { headers: { "content-type": "text/plain" } });
     if (request.headers.get("Upgrade") !== "websocket") return new Response("Expected WebSocket", { status: 426 });
@@ -9,6 +10,24 @@ export default {
     return env.ROOM.get(id).fetch(request);
   }
 };
+
+// Voice chat relay (TURN) for networks that block direct connections (for example mobile data).
+// Works only after you add the secrets TURN_KEY_ID and TURN_KEY_API_TOKEN to this Worker; otherwise the game just uses STUN.
+async function iceServers(env) {
+  if (!env.TURN_KEY_ID || !env.TURN_KEY_API_TOKEN) return new Response("TURN not configured", { status: 404, headers: { "access-control-allow-origin": "*" } });
+  try {
+    const r = await fetch("https://rtc.live.cloudflare.com/v1/turn/keys/" + env.TURN_KEY_ID + "/credentials/generate-ice-servers", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + env.TURN_KEY_API_TOKEN, "Content-Type": "application/json" },
+      body: JSON.stringify({ ttl: 86400 })
+    });
+    if (!r.ok) return new Response("TURN error", { status: 502, headers: { "access-control-allow-origin": "*" } });
+    const j = await r.json();
+    return new Response(JSON.stringify({ iceServers: j.iceServers }), { headers: { "content-type": "application/json", "cache-control": "no-store", "access-control-allow-origin": "*" } });
+  } catch (e) {
+    return new Response("TURN error", { status: 502, headers: { "access-control-allow-origin": "*" } });
+  }
+}
 
 export class Room {
   constructor(state, env) {
