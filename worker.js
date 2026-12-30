@@ -36,6 +36,7 @@ export class Room {
 
     if (msg.t === "hello") {
       me.name = String(msg.name || "Player").slice(0, 16);
+      me.hello = true;
       ws.serializeAttachment(me);
       let seed = await this.state.storage.get("seed");
       if (seed === undefined) {
@@ -52,7 +53,7 @@ export class Room {
       for (const s of this.state.getWebSockets()) {
         if (s === ws) continue;
         const a = s.deserializeAttachment();
-        if (a) players.push({ id: a.id, name: a.name });
+        if (a && a.hello) players.push({ id: a.id, name: a.name });
       }
       ws.send(JSON.stringify({ t: "init", id: me.id, seed: seed, edits: edits, players: players }));
       this.broadcast(ws, { t: "join", id: me.id, name: me.name });
@@ -69,6 +70,12 @@ export class Room {
     if (msg.t === "p") {
       msg.id = me.id;
       this.broadcast(ws, msg);
+      return;
+    }
+
+    // Voice chat signaling (WebRTC): pass it to the other players with the sender id. Nothing is stored.
+    if (msg.t === "rtc") {
+      this.broadcast(ws, { t: "rtc", id: me.id, to: msg.to, k: msg.k, d: msg.d });
     }
   }
 
